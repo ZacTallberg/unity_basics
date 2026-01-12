@@ -1,30 +1,39 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-
 
 [ExecuteInEditMode]
 public class fixedButton : MonoBehaviour
 {
-    public float width=100;
-    public float height=40;
-    public float updown=3;
-    public float leftright=25;
-    public sendUnit sendObj;
-   void OnGUI()
-    {
-    
+    [SerializeField] private float width = 100f;
+    [SerializeField] private float height = 40f;
+    [SerializeField] private float updown = 3f;
+    [SerializeField] private float leftright = 25f;
 
-    if (GUI.Button (new Rect(Screen.width-(leftright*5),(Screen.height*(updown/50)),width,height), "Send robots"))
+    // Delegate for the event
+    public delegate void SendObjNow();
+    // Static event to notify listeners
+    public static event SendObjNow sendInitiate;
+
+    void OnGUI()
+    {
+        // Calculate button position
+        Rect buttonRect = new Rect(
+            Screen.width - (leftright * 5),
+            Screen.height * (updown / 50f),
+            width,
+            height
+        );
+
+        if (GUI.Button(buttonRect, "Send robots"))
         {
-        ButtonPressed();
-        };
+            ButtonPressed();
+        }
     }
-     
-    public delegate void sendObjNow();
-    public static event sendObjNow sendInitiate;
+
     void ButtonPressed()
     {
-        sendInitiate();
+        // Invoke the event safely
+        sendInitiate?.Invoke();
     }
 }

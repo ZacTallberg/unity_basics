@@ -1,167 +1,175 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using HexasphereGrid;
 
 public class sendUnit : MonoBehaviour
 {
+    [Header("Movement Settings")]
+    [Tooltip("The destination Transform target.")]
     public Transform destinationTransform;
+    [Tooltip("The starting Transform reference.")]
     public Transform startingTransform;
+    [Tooltip("How quickly this unit moves between tiles.")]
+    public float moveSpeed = 5f;
+
+    [Header("State")]
     [Tooltip("Bool that shows if the unit is currently moving")]
     public bool moving;
-    [Tooltip("The current destination of our unit")]
-    public int destinationIndex;
+    [Tooltip("The current destination tile index.")]
+    public int destination;
+    [Tooltip("The reference to the tile on which this unit currently resides")]
+    public int currentTile;
+
+    [Header("Dependencies")]
     public Unit thisUnit;
     [Tooltip("The instance of the Hexasphere which this unit resides on")]
     public Hexasphere hexa;
-    [Tooltip("How quickly this unit moves between tiles")]
-	public float moveSpeed;
-    [Tooltip("The reference to the tile on which this unit currently resides")]
-	public int currentTile;
-    autoMovement autoMove;
+
     private Coroutine moveCoroutine;
-    public int destination;
-    public Vector3 destinationPos;
-    public Vector3 currentPos;
-    public List<int> path;
-    public float t;
-    public int tileIndex;
     
-    // Start is called before the first frame update
     void Start()
     {
-       //Debug.Log("starting at moveUnit");
-       if(hexa == null) hexa = Hexasphere.GetInstance ("Hexasphere");
-       if(thisUnit == null) thisUnit = gameObject.GetComponent<Unit>();
-       //currentTile = thisUnit.currentTile;
-
-    }
-
-    void OnEnable()
-    {
-       //fixedButton.sendInitiate += initiate;
-    }
-
-    void OnDisable()
-    {
-      //fixedButton.sendInitiate -= initiate;
-    }
-    public IEnumerator spawnAndStart()
-    {
-
-
-        return null;
-    }
-    public IEnumerator spawn()
-    {
-        return null;
-    }
-    public void initiate(){
-
-        if(destination == hexa.GetTileAtLocalPos(destinationTransform.position)){
-            destination = hexa.GetTileAtLocalPos(startingTransform.position);
+        if (hexa == null)
+        {
+            hexa = Hexasphere.GetInstance("Hexasphere");
         }
-        else{
-            destination = hexa.GetTileAtLocalPos(destinationTransform.position);
+
+        if (thisUnit == null)
+        {
+            thisUnit = gameObject.GetComponent<Unit>();
         }
-        //CREATE AND ORIENT UNIT HERE, WAIT FOR IT TO FINISH, THEN CONTINUE 
-
-        //STATIC DESTINATION FOR NOW, WILL BE DYNAMIC LATER
-        
-
-
-        thisUnit.stateMachine.ChangeState(new sendToDestination(thisUnit));
     }
+
+    public void initiate()
+    {
+        if (hexa == null)
+        {
+            Debug.LogError("Hexasphere instance not found.");
+            return;
+        }
+
+        if (destinationTransform == null || startingTransform == null)
+        {
+            Debug.LogError("Destination or Starting Transform not assigned.");
+            return;
+        }
+
+        int startTile = hexa.GetTileAtLocalPos(startingTransform.position);
+        int targetTile = hexa.GetTileAtLocalPos(destinationTransform.position);
+
+        // Toggle destination: if already at target, go back to start (logic from original code preserved)
+        // Wait, the original logic was comparing `destination` (field) with targetTile.
+        // But `destination` was not initialized. Assuming it defaults to 0.
+        // The original logic:
+        // if(destination == targetTile) destination = startTile; else destination = targetTile;
+
+        // Let's stick to setting it to the targetTile usually, or toggling if this script is persistent.
+        // Since this script seems to be on the spawned robot, maybe it just goes to destination.
+        // However, keeping original toggle logic just in case:
+        if (destination == targetTile)
+        {
+            destination = startTile;
+        }
+        else
+        {
+            destination = targetTile;
+        }
+
+        if (thisUnit != null && thisUnit.stateMachine != null)
+        {
+            thisUnit.stateMachine.ChangeState(new sendToDestination(thisUnit));
+        }
+        else
+        {
+            Debug.LogWarning("Unit or StateMachine is null. Cannot change state.");
+        }
+    }
+
     public void startSend(int destinationInt)
     {
-        
-        currentTile = thisUnit.currentTile;
-       // destinationIndex = destinationInt;
-        path = findPath(destinationInt);
-       // Debug.Log("destination index: " + destinationIndex.ToString());
-        moveCoroutine = StartCoroutine(move(path));
-    }
-    public void stopMove()
-    {
-        if(moveCoroutine != null)
+        if (thisUnit != null)
         {
-            StopCoroutine(moveCoroutine);
+            currentTile = thisUnit.currentTile;
+        }
+        
+        List<int> path = findPath(destinationInt);
+        if (path != null && path.Count > 0)
+        {
+            if (moveCoroutine != null) StopCoroutine(moveCoroutine);
+            moveCoroutine = StartCoroutine(MoveRoutine(path));
+        }
+        else
+        {
+            Debug.LogWarning("No path found to destination: " + destinationInt);
         }
     }
-    // Update is called once per frame
-    void Update()
-    {
-        //Debug.Log(hexa.hasDragged);
-    }
 
-    public void moveOnPath(List<int> path)
+    public void stopMove()
     {
-        moveCoroutine = StartCoroutine(move(path));
-    }
-
-    public void changeMoveNow(List<int> path)
-    {
-        StopCoroutine (moveCoroutine);
-        moveCoroutine = StartCoroutine(move(path));
+        if (moveCoroutine != null)
+        {
+            StopCoroutine(moveCoroutine);
+            moveCoroutine = null;
+        }
     }
 
     public List<int> findPath(int tileThere)
     {
-        //Get the index of the tile we're currently at
+        if (hexa == null) return null;
+
         int tileHere = hexa.GetTileAtLocalPos(transform.position);
-        //Get a list of all the tiles from here to there
-        List<int> tiles = hexa.FindPath(tileHere, tileThere, 0, -1);
-
-        
-
-        return tiles;
+        return hexa.FindPath(tileHere, tileThere, 0, -1);
     }
 
-    //responsible for executing the movement over time
-    public IEnumerator move(List<int> path)
+    private IEnumerator MoveRoutine(List<int> path)
     {
-        /*while (path == null)
-        {
-            Debug.Log("path is null");
-            yield return new WaitForSeconds(0.01f);
-        }*/
-        //yield return StartCoroutine(findPath(destinationIndex));
+        if (path == null || path.Count == 0) yield break;
+
         currentTile = path[0];
+
+        // Ensure smooth rotation initialization
         Vector3 lastPos = transform.position;
+
         for (int i = 0; i < path.Count; i++)
         {
-            tileIndex = i;
-            //get position of next tile
+            int nextTileIndex = path[i];
+            Vector3 startPos = transform.position;
+            Vector3 destinationPos = hexa.GetTileCenter(nextTileIndex);
             
-            //get current position
-            currentPos = transform.position;
-
-            t = 0f;
-            
+            float t = 0f;
             while (t < 1f)
             {
-                //This fixes the destination position just fine
-                destinationPos = hexa.GetTileCenter(path[i]);
-                
                 t += Time.deltaTime * moveSpeed;
-                transform.position = Vector3.Slerp(currentPos, destinationPos, t);
+
+                // Slerp for smoother movement on a sphere (if Hexasphere is spherical)
+                transform.position = Vector3.Slerp(startPos, destinationPos, t);
 
                 Vector3 lookDir = transform.position - lastPos;
-                //correct rotation to keep transform forward aligned with movement direction and transform up aligned with tile normal
-                transform.rotation = Quaternion.LookRotation(lookDir, transform.position - hexa.transform.position);
-                lastPos = transform.position;
+                if (lookDir != Vector3.zero)
+                {
+                    // Align forward with movement, up with surface normal (away from sphere center)
+                    Vector3 upDir = transform.position - hexa.transform.position;
+                    if (upDir != Vector3.zero)
+                    {
+                        transform.rotation = Quaternion.LookRotation(lookDir, upDir);
+                    }
+                }
                 
-                //this almost makes things work?
-                //currentPos = transform.position;
-                //above line not final
-
-                yield return new WaitForSeconds (Time.deltaTime);
+                lastPos = transform.position;
+                yield return null;
             }
-            currentTile = path[i];
-            //currentPos = transform.position;
+
+            currentTile = nextTileIndex;
+            if (thisUnit != null)
+            {
+                thisUnit.currentTile = currentTile;
+            }
         }
-        thisUnit.stateMachine.ChangeState(new Idle(thisUnit));
-       // Debug.Log("destination reached, coroutine finishing");
+
+        if (thisUnit != null && thisUnit.stateMachine != null)
+        {
+            thisUnit.stateMachine.ChangeState(new Idle(thisUnit));
+        }
     }
 }
-

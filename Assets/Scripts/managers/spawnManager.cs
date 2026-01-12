@@ -1,70 +1,101 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using HexasphereGrid;
 
-
-public class spawnManager: MonoBehaviour
+public class spawnManager : MonoBehaviour
 {
+    [Header("Spawn Settings")]
+    [Tooltip("World position where the robot will be spawned.")]
     public Vector3 spawnPoint;
+    [Tooltip("Parent transform for the spawned robots.")]
     public Transform spawnParent;
+    [Tooltip("Destination transform for the robot's movement.")]
     public Transform destination;
+    [Tooltip("Starting transform/position reference.")]
     public Transform start;
-    public GameObject robot;
+    [Tooltip("The robot prefab to instantiate.")]
+    public GameObject robotPrefab;
+    [Tooltip("Height of the robot relative to the tile.")]
     public int robotHeight;
-    public Unit thisRobot;
+
+    [Header("Dependencies")]
+    [Tooltip("Reference to the Hexasphere instance.")]
     public Hexasphere hexasphere;
- 
-    public delegate void addToTurretList(Transform target);
-    public static event addToTurretList addToList;
-    
-    void OnEnable()
-    {
-       fixedButton.sendInitiate += startCoroutine;
-    }
-    void OnDisable()
-    {
-        fixedButton.sendInitiate -= startCoroutine;
-    }
-    public void startCoroutine()
-    {
-        StartCoroutine(startMove());
-    }
-    public IEnumerator startMove()
-    {
-        CoroutineWithData cd = new CoroutineWithData(this, spawn());
-        yield return cd.coroutine;
-        GameObject spawnedRobot = cd.result as GameObject;
-        sendUnit thisSendUnit = spawnedRobot.GetComponent<sendUnit>();
-        thisSendUnit.destinationTransform = destination;
-        thisSendUnit.startingTransform = start;
-        thisSendUnit.initiate();
-    }
-    public IEnumerator spawn()
-    {
-        GameObject newRobot = Instantiate(robot, spawnPoint, Quaternion.identity);
-        newRobot.transform.SetParent(spawnParent, true);
-        addToList(newRobot.transform);
-        int spawnTile = hexasphere.GetTileAtLocalPos(start.position);
-        Unit thisUnit = newRobot.GetComponent<Unit>();
-        hexasphere.ParentAndAlignToTile(newRobot, spawnTile, robotHeight, false, false, 1);
-        thisUnit.currentTile = spawnTile;
-        
-        yield return newRobot;
-        
-    
-    }
-    // Start is called before the first frame update
+
+    // Event to add the new unit to a turret list or similar manager
+    public delegate void AddToTurretList(Transform target);
+    public static event AddToTurretList addToList;
+
     void Start()
     {
-        if (hexasphere == null) hexasphere = Hexasphere.GetInstance("Hexasphere");
-       //Dictionary<GameObject, float> robotDistance = new Dictionary<GameObject, float>();
+        if (hexasphere == null)
+        {
+            hexasphere = Hexasphere.GetInstance("Hexasphere");
+        }
     }
 
-    // Update is called once per frame
-    void Update()
+    void OnEnable()
     {
-        
+        fixedButton.sendInitiate += OnSendInitiate;
+    }
+
+    void OnDisable()
+    {
+        fixedButton.sendInitiate -= OnSendInitiate;
+    }
+
+    private void OnSendInitiate()
+    {
+        StartCoroutine(SpawnAndMoveRoutine());
+    }
+
+    private IEnumerator SpawnAndMoveRoutine()
+    {
+        // Spawn the robot
+        if (robotPrefab == null)
+        {
+            Debug.LogError("Robot Prefab is not assigned in spawnManager.");
+            yield break;
+        }
+
+        GameObject newRobot = Instantiate(robotPrefab, spawnPoint, Quaternion.identity);
+        if (spawnParent != null)
+        {
+            newRobot.transform.SetParent(spawnParent, true);
+        }
+
+        // Notify listeners
+        addToList?.Invoke(newRobot.transform);
+
+        // Align to Hexasphere tile
+        if (hexasphere != null && start != null)
+        {
+            int spawnTile = hexasphere.GetTileAtLocalPos(start.position);
+            hexasphere.ParentAndAlignToTile(newRobot, spawnTile, robotHeight, false, false, 1f);
+
+            Unit thisUnit = newRobot.GetComponent<Unit>();
+            if (thisUnit != null)
+            {
+                thisUnit.currentTile = spawnTile;
+            }
+        }
+
+        // Wait a frame to ensure initialization is complete
+        yield return null;
+
+        // Initiate movement
+        sendUnit thisSendUnit = newRobot.GetComponent<sendUnit>();
+        if (thisSendUnit != null)
+        {
+            thisSendUnit.destinationTransform = destination;
+            thisSendUnit.startingTransform = start;
+            thisSendUnit.initiate();
+        }
+        else
+        {
+            Debug.LogWarning("Spawned robot does not have a 'sendUnit' component.");
+        }
     }
 }
